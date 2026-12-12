@@ -151,16 +151,17 @@ jobs:
         env:
           TARGET: ${{ matrix.target }}
         run: |
-          unzip -q "dist/yarnspinner.languageserver-$TARGET.zip" -d server
+          python=python3
+          if ! python3 --version > /dev/null 2>&1; then python=python; fi
+
+          # Python unpacks the zip: the Windows runners have no unzip.
+          "$python" -m zipfile -e "dist/yarnspinner.languageserver-$TARGET.zip" server
 
           # The client marks the file as executable after it unpacks the zip.
           chmod +x server/YarnLanguageServer*
 
           server=server/YarnLanguageServer
           if [ -f "$server.exe" ]; then server="$server.exe"; fi
-
-          python=python3
-          if ! command -v python3 > /dev/null; then python=python; fi
 
           "$python" .github/scripts/language-server-smoke-test.py "$server"
 
