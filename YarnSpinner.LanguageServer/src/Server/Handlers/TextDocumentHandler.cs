@@ -49,6 +49,14 @@ namespace YarnLanguageServer.Handlers
                     // Adding the document to the project may have changed the
                     // current diagnostics.
                     workspace.PublishDiagnostics();
+
+                    // The diagnostics of the compiler are only known after a
+                    // compilation, so compile the project with its new file.
+                    _ = project.CompileProjectAsync(
+                        notifyOnComplete: true,
+                        Yarn.Compiler.CompilationJob.Type.TypeCheck,
+                        cancellationToken
+                    );
                 }
             }
 

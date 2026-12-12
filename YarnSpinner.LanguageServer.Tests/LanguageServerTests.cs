@@ -72,6 +72,37 @@ namespace YarnLanguageServer.Tests
             }
         }
 
+        [Fact(Timeout = 10000)]
+        public async Task Server_OnOpeningNewDocument_PublishesCompilerDiagnostics()
+        {
+            // Given
+            var (client, server) = await Initialize(ConfigureClient, ConfigureServer);
+
+            // A file that the project does not know yet: it is not on disk.
+            var filePath = Path.Combine(TestUtility.PathToTestWorkspace, "Project1", "NewFileWithError.yarn");
+            File.Exists(filePath).Should().BeFalse();
+
+            var getDiagnostics = GetDiagnosticsAsync(
+                p => p.Uri.ToString().Contains("NewFileWithError.yarn") && p.Diagnostics.Any(d => d.Severity == DiagnosticSeverity.Error)
+            );
+
+            // When
+            client.DidOpenTextDocument(new DidOpenTextDocumentParams
+            {
+                TextDocument = new TextDocumentItem
+                {
+                    Uri = filePath,
+                    LanguageId = "yarnspinner",
+                    Version = 1,
+                    Text = "title: NewFileWithError\n---\n<<if true>>\nLine\n===\n",
+                },
+            });
+
+            // Then
+            var diagnostics = await getDiagnostics;
+            diagnostics.Diagnostics.Should().Contain(d => d.Severity == DiagnosticSeverity.Error, "the if statement is not closed");
+        }
+
         [Fact(Timeout = 2000)]
         public async Task Server_OnOpeningDocument_SendsNodesChangedNotification()
         {
