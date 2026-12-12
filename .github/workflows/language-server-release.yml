@@ -1,0 +1,214 @@
+name: Language Server Release
+
+# Builds the language server for six targets and publishes the zips as a
+# pre-release. A pre-release is not the repository's latest release until it is
+# promoted by hand.
+#
+# Release tags have the form v<upstream version>-lsp.<build number>, for
+# example v3.3.2-lsp.1. A tag must not contain a slash: clients use the tag as a
+# directory name.
+
+on:
+  push:
+    tags:
+      - "v*-lsp.*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "An existing tag to build and release, for example v3.3.2-lsp.1"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_VERSION: 10.0.x
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+  RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+
+jobs:
+  test:
+    name: Test
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.tag.outputs.version }}
+      upstream: ${{ steps.tag.outputs.upstream }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          ref: refs/tags/${{ env.RELEASE_TAG }}
+
+      - name: Check the tag
+        id: tag
+        run: |
+          if [[ ! "$RELEASE_TAG" =~ ^v([0-9]+\.[0-9]+\.[0-9]+)-lsp\.[0-9]+$ ]]; then
+            echo "::error::The tag '$RELEASE_TAG' does not have the form v<major>.<minor>.<patch>-lsp.<number>."
+            exit 1
+          fi
+          upstream="${BASH_REMATCH[1]}"
+
+          # The newest version in the changelog is the upstream version that
+          # this commit is based on.
+          changelog="$(grep -m 1 -oE '^## \[[0-9]+\.[0-9]+\.[0-9]+\]' CHANGELOG.md | tr -d '# []')"
+          if [ "$changelog" != "$upstream" ]; then
+            echo "::error::The tag names Yarn Spinner $upstream, but CHANGELOG.md is at $changelog."
+            exit 1
+          fi
+
+          echo "version=${RELEASE_TAG#v}" >> "$GITHUB_OUTPUT"
+          echo "upstream=$upstream" >> "$GITHUB_OUTPUT"
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+
+      - name: Test
+        run: dotnet test YarnSpinner.LanguageServer.Tests/YarnLanguageServer.Tests.csproj --configuration Release
+
+  build:
+    name: Build (${{ matrix.name }})
+    needs: test
+    runs-on: ${{ matrix.os }}
+    strategy:
+      matrix:
+        include:
+          # macOS executables are built on macOS, where the .NET SDK signs
+          # them with the system's codesign tool.
+          - name: Linux and Windows
+            os: ubuntu-latest
+            targets: linux-x64 linux-arm64 win-x64 win-arm64
+          - name: macOS
+            os: macos-latest
+            targets: osx-x64 osx-arm64
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          ref: refs/tags/${{ env.RELEASE_TAG }}
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+
+      - name: Build
+        env:
+          VERSION: ${{ needs.test.outputs.version }}
+          TARGETS: ${{ matrix.targets }}
+        run: YarnSpinner.LanguageServer/build-release.sh -o dist -v "$VERSION" $TARGETS
+
+      - name: Upload zips
+        uses: actions/upload-artifact@v7
+        with:
+          name: language-server-${{ matrix.os }}
+          path: dist/*.zip
+          if-no-files-found: error
+          retention-days: 7
+
+  smoke-test:
+    name: Smoke test (${{ matrix.target }})
+    needs: build
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: linux-x64
+            os: ubuntu-latest
+          - target: linux-arm64
+            os: ubuntu-24.04-arm
+          - target: osx-arm64
+            os: macos-latest
+          # Runs under Rosetta.
+          - target: osx-x64
+            os: macos-latest
+          - target: win-x64
+            os: windows-latest
+          - target: win-arm64
+            os: windows-11-arm
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          ref: refs/tags/${{ env.RELEASE_TAG }}
+          sparse-checkout: .github/scripts
+
+      - name: Download zips
+        uses: actions/download-artifact@v8
+        with:
+          pattern: language-server-*
+          path: dist
+          merge-multiple: true
+
+      - name: Smoke test
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          unzip -q "dist/yarnspinner.languageserver-$TARGET.zip" -d server
+
+          # The client marks the file as executable after it unpacks the zip.
+          chmod +x server/YarnLanguageServer*
+
+          server=server/YarnLanguageServer
+          if [ -f "$server.exe" ]; then server="$server.exe"; fi
+
+          python=python3
+          if ! command -v python3 > /dev/null; then python=python; fi
+
+          "$python" .github/scripts/language-server-smoke-test.py "$server"
+
+  release:
+    name: Release
+    needs: [test, build, smoke-test]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download zips
+        uses: actions/download-artifact@v8
+        with:
+          pattern: language-server-*
+          path: dist
+          merge-multiple: true
+
+      - name: Check the zips
+        run: |
+          for target in linux-x64 linux-arm64 osx-x64 osx-arm64 win-x64 win-arm64; do
+            zip="dist/yarnspinner.languageserver-$target.zip"
+            case "$target" in
+              win-*) executable="YarnLanguageServer.exe" ;;
+              *) executable="YarnLanguageServer" ;;
+            esac
+            if ! unzip -Z1 "$zip" | grep -x "$executable" > /dev/null; then
+              echo "::error::$zip does not have $executable at its root."
+              exit 1
+            fi
+          done
+          ls -l dist
+
+      - name: Create the pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          UPSTREAM: ${{ needs.test.outputs.upstream }}
+        run: |
+          cat > notes.md <<EOF
+          The Yarn Spinner language server, built from Yarn Spinner v$UPSTREAM.
+
+          This is an unofficial build. It is not made or supported by the Yarn Spinner project. The source is in [\`YarnSpinner.LanguageServer\`](https://github.com/$GH_REPO/tree/$RELEASE_TAG/YarnSpinner.LanguageServer), and its README lists the changes from upstream.
+
+          Each zip holds a self-contained executable, \`YarnLanguageServer\` (\`YarnLanguageServer.exe\` on Windows), that runs a language server on standard input and output. It does not need a .NET installation.
+          EOF
+
+          gh release create "$RELEASE_TAG" dist/*.zip \
+            --verify-tag \
+            --prerelease \
+            --title "Yarn Spinner Language Server $RELEASE_TAG" \
+            --notes-file notes.md

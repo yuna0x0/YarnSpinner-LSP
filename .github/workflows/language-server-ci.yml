@@ -1,0 +1,61 @@
+name: Language Server CI
+
+# Tests the language server on every push to the language-server branch and on
+# pull requests to it. The release workflow runs the same tests before it
+# builds a release.
+
+on:
+  push:
+    branches: [language-server]
+  pull_request:
+    branches: [language-server]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: language-server-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DOTNET_VERSION: 10.0.x
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+
+jobs:
+  test:
+    name: Test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+
+      - name: Test
+        run: dotnet test YarnSpinner.LanguageServer.Tests/YarnLanguageServer.Tests.csproj --configuration Release
+
+  smoke-test:
+    name: Build and smoke test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+
+      - name: Build
+        run: YarnSpinner.LanguageServer/build-release.sh -o dist linux-x64
+
+      - name: Smoke test
+        run: |
+          unzip -q dist/yarnspinner.languageserver-linux-x64.zip -d server
+          chmod +x server/YarnLanguageServer
+          python3 .github/scripts/language-server-smoke-test.py server/YarnLanguageServer

@@ -1,3 +1,7 @@
+> [!NOTE]
+> This branch holds unofficial builds of the Yarn Spinner language server: see [YarnSpinner.LanguageServer/README.md](YarnSpinner.LanguageServer/README.md).
+> The text below is the README of Yarn Spinner itself.
+
 # Yarn Spinner
 
 <img src="https://downloads.yarnspinner.dev/get/YarnSpinnerLogo.png" alt="Yarn Spinner logo" width="100px;" align="right">
