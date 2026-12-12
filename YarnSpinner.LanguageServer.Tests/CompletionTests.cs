@@ -282,5 +282,211 @@ namespace YarnLanguageServer.Tests
             allEnumCaseNames.Should().AllSatisfy(caseName => completionResults.Should().Contain(res => res.Label == caseName));
         }
 
+        [InlineData(["once"])]
+        [InlineData(["endonce"])]
+        [InlineData(["detour"])]
+        [InlineData(["return"])]
+        [Theory]
+        public async Task Server_OnCompletingStartOfCommand_OffersKeyword(string keyword)
+        {
+            // Given
+            var (client, server) = await Initialize(ConfigureClient, ConfigureServer);
+            var filePath = Path.Combine(TestUtility.PathToTestWorkspace, "Project1", "Test.yarn");
+            var workspace = server.Workspace.GetService<Workspace>()!;
+            var insertionLineNumber = GetNodeBodyLineNumber(workspace, "CodeCompletionTests");
+
+            ChangeTextInDocument(client, filePath, new Position(insertionLineNumber, 0), "<<");
+
+            // When
+            var completionResults = await client.RequestCompletion(new CompletionParams
+            {
+                TextDocument = new TextDocumentIdentifier { Uri = filePath },
+                Position = new Position(insertionLineNumber, "<<".Length)
+            });
+
+            // Then
+            completionResults.Should().Contain(item => item.Label == keyword && item.Kind == CompletionItemKind.Keyword);
+        }
+
+        [InlineData(["<<jump "])]
+        [InlineData(["<<detour "])]
+        [Theory]
+        public async Task Server_OnCompletingUnfinishedJumpOrDetour_ReturnsNodeNames(string statement)
+        {
+            // Given
+            var (client, server) = await Initialize(ConfigureClient, ConfigureServer);
+            var filePath = Path.Combine(TestUtility.PathToTestWorkspace, "Project1", "Test.yarn");
+            var workspace = server.Workspace.GetService<Workspace>()!;
+            var insertionLineNumber = GetNodeBodyLineNumber(workspace, "CodeCompletionTests");
+            var endOfStatement = new Position(insertionLineNumber, statement.Length);
+
+            ChangeTextInDocument(client, filePath, new Position(insertionLineNumber, 0), statement);
+
+            // When
+            var completionResults = await client.RequestCompletion(new CompletionParams
+            {
+                TextDocument = new TextDocumentIdentifier { Uri = filePath },
+                Position = endOfStatement
+            });
+
+            // Then
+            completionResults.Should().Contain(item => item.Label == "Node2");
+            completionResults.Should().AllSatisfy(item =>
+            {
+                item.Kind.Should().Be(CompletionItemKind.Method, "node names are expected when completing a jump or detour command");
+                item.TextEdit!.TextEdit!.Range.Start.Should().BeEquivalentTo(endOfStatement);
+                item.TextEdit.TextEdit.Range.End.Should().BeEquivalentTo(endOfStatement);
+            });
+        }
+
+        [InlineData(["on", "once statement"])]
+        [InlineData(["  de", "detour command"])]
+        [InlineData(["ret", "return command"])]
+        [InlineData(["i", "if statement"])]
+        [Theory]
+        public async Task Server_OnCompletingWordAtStartOfLine_OffersStatementsThatReplaceTheWord(string typedText, string expectedLabel)
+        {
+            // Given
+            var (client, server) = await Initialize(ConfigureClient, ConfigureServer);
+            var filePath = Path.Combine(TestUtility.PathToTestWorkspace, "Project1", "Test.yarn");
+            var workspace = server.Workspace.GetService<Workspace>()!;
+            var insertionLineNumber = GetNodeBodyLineNumber(workspace, "CodeCompletionTests");
+            var startOfWord = new Position(insertionLineNumber, typedText.Length - typedText.TrimStart().Length);
+            var endOfWord = new Position(insertionLineNumber, typedText.Length);
+
+            ChangeTextInDocument(client, filePath, new Position(insertionLineNumber, 0), typedText);
+
+            // When
+            var completionResults = await client.RequestCompletion(new CompletionParams
+            {
+                TextDocument = new TextDocumentIdentifier { Uri = filePath },
+                Position = endOfWord
+            });
+
+            // Then
+            completionResults.Should().Contain(item => item.Label == expectedLabel && item.Kind == CompletionItemKind.Snippet);
+            completionResults.Should().AllSatisfy(item =>
+            {
+                item.TextEdit!.TextEdit!.Range.Start.Should().BeEquivalentTo(startOfWord, "the completion should replace the typed word");
+                item.TextEdit.TextEdit.Range.End.Should().BeEquivalentTo(endOfWord, "the completion should replace the typed word");
+            });
+        }
+
+        [Fact]
+        public async Task Server_OnCompletingWordInHeader_OffersNoStatements()
+        {
+            // Given
+            var (client, server) = await Initialize(ConfigureClient, ConfigureServer);
+            var filePath = Path.Combine(TestUtility.PathToTestWorkspace, "Project1", "Test.yarn");
+            var workspace = server.Workspace.GetService<Workspace>()!;
+            var headerLineNumber = GetNodeBodyLineNumber(workspace, "CodeCompletionTests") - 2;
+
+            File.ReadAllLines(filePath).ElementAt(headerLineNumber).Should().Be("title: CodeCompletionTests");
+
+            // When
+            var completionResults = await client.RequestCompletion(new CompletionParams
+            {
+                TextDocument = new TextDocumentIdentifier { Uri = filePath },
+                Position = new Position(headerLineNumber, "ti".Length)
+            });
+
+            // Then
+            completionResults.Should().NotContain(item => item.Kind == CompletionItemKind.Snippet);
+        }
+
+        [Fact]
+        public async Task Server_OnCompletingVariables_DoesNotOfferInternalVariables()
+        {
+            // Given
+            var (client, server) = await Initialize(ConfigureClient, ConfigureServer);
+            var filePath = Path.Combine(TestUtility.PathToTestWorkspace, "Project1", "Test.yarn");
+            var workspace = server.Workspace.GetService<Workspace>()!;
+            var project = workspace.Projects.Single(p => p.Uri!.Path.Contains("Project1"));
+            var insertionLineNumber = GetNodeBodyLineNumber(workspace, "CodeCompletionTests");
+
+            // A once statement makes the compiler declare an internal variable.
+            ChangeTextInDocument(client, filePath, new Position(insertionLineNumber, 0), "<<once>>\nLine\n<<endonce>>\n<<set $x = ");
+
+            // When
+            var completionResults = await client.RequestCompletion(new CompletionParams
+            {
+                TextDocument = new TextDocumentIdentifier { Uri = filePath },
+                Position = new Position(insertionLineNumber + 3, "<<set $x = ".Length)
+            });
+
+            // Then
+            project.Variables.Should().Contain(v => v.Name.StartsWith("$Yarn.Internal."), "the test needs an internal variable to exist");
+            completionResults.Should().Contain(item => item.Kind == CompletionItemKind.Variable);
+            completionResults.Should().NotContain(item => item.Label.StartsWith("$Yarn.Internal."));
+        }
+
+        [InlineData(["<<set ", "", CompletionItemKind.Variable])]
+        [InlineData(["<<set ", "$comp", CompletionItemKind.Variable])]
+        [InlineData(["<<set $completion_test = ", "", CompletionItemKind.Function])]
+        [InlineData(["<<set $completion_test to ", "$comp", CompletionItemKind.Variable])]
+        [InlineData(["<<declare $other = ", "", CompletionItemKind.Function])]
+        [InlineData(["<<if ", "$comp", CompletionItemKind.Variable])]
+        [InlineData(["<<if ", "vis", CompletionItemKind.Function])]
+        [InlineData(["Line with {", "$comp", CompletionItemKind.Variable])]
+        [Theory]
+        public async Task Server_OnCompletingIdentifier_OffersCompletionsThatReplaceTheTypedIdentifier(string statementStart, string typedIdentifier, CompletionItemKind expectedKind)
+        {
+            // Given
+            var (client, server) = await Initialize(ConfigureClient, ConfigureServer);
+            var filePath = Path.Combine(TestUtility.PathToTestWorkspace, "Project1", "Test.yarn");
+            var workspace = server.Workspace.GetService<Workspace>()!;
+            var insertionLineNumber = GetNodeBodyLineNumber(workspace, "CodeCompletionTests");
+
+            var declaration = "<<declare $completion_test = 1>>\n";
+            var startOfIdentifier = new Position(insertionLineNumber + 1, statementStart.Length);
+            var endOfIdentifier = new Position(insertionLineNumber + 1, statementStart.Length + typedIdentifier.Length);
+
+            ChangeTextInDocument(client, filePath, new Position(insertionLineNumber, 0), declaration + statementStart + typedIdentifier);
+
+            // When
+            var completionResults = await client.RequestCompletion(new CompletionParams
+            {
+                TextDocument = new TextDocumentIdentifier { Uri = filePath },
+                Position = endOfIdentifier
+            });
+
+            // Then
+            completionResults.Should().Contain(item => item.Kind == expectedKind);
+            if (expectedKind == CompletionItemKind.Variable)
+            {
+                completionResults.Should().Contain(item => item.Label == "$completion_test");
+            }
+
+            completionResults.Should().NotContain(item => item.Label == "$comp", "a variable that only exists because it is being typed is not a completion");
+            completionResults.Should().AllSatisfy(item =>
+            {
+                item.TextEdit!.TextEdit!.Range.Start.Should().BeEquivalentTo(startOfIdentifier, "the completion should replace the typed identifier");
+                item.TextEdit.TextEdit.Range.End.Should().BeEquivalentTo(endOfIdentifier, "the completion should replace the typed identifier");
+            });
+        }
+
+        [InlineData(["<<static_command_no_docs "])]
+        [InlineData(["<<static_command_no_docs \"text\" 1"])]
+        [Theory]
+        public async Task Server_OnCompletingCommandArguments_OffersNoCommandNames(string statement)
+        {
+            // Given
+            var (client, server) = await Initialize(ConfigureClient, ConfigureServer);
+            var filePath = Path.Combine(TestUtility.PathToTestWorkspace, "Project1", "Test.yarn");
+            var workspace = server.Workspace.GetService<Workspace>()!;
+            var insertionLineNumber = GetNodeBodyLineNumber(workspace, "CodeCompletionTests");
+
+            ChangeTextInDocument(client, filePath, new Position(insertionLineNumber, 0), statement);
+
+            // When
+            var completionResults = await client.RequestCompletion(new CompletionParams
+            {
+                TextDocument = new TextDocumentIdentifier { Uri = filePath },
+                Position = new Position(insertionLineNumber, statement.Length)
+            });
+
+            // Then
+            completionResults.Should().BeEmpty("the name of the command is complete");
+        }
     }
 }

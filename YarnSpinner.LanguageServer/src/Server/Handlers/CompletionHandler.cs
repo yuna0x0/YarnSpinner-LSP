@@ -8,6 +8,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Yarn.Compiler;
+using Position = OmniSharp.Extensions.LanguageServer.Protocol.Models.Position;
 using Range = OmniSharp.Extensions.LanguageServer.Protocol.Models.Range;
 
 namespace YarnLanguageServer.Handlers
@@ -149,7 +150,39 @@ namespace YarnLanguageServer.Handlers
                     InsertText = "<<enum ${1:NewEnumType}>>\n    <<case ${2:EnumCase}>>\n<<endenum>>",
                     InsertTextFormat = InsertTextFormat.Snippet,
                     InsertTextMode = InsertTextMode.AdjustIndentation,
-                }
+                },
+                new CompletionItem
+                {
+                    Label = "once statement",
+                    Kind = CompletionItemKind.Snippet,
+                    Documentation = "Once statements run their content only the first time they are reached.",
+                    InsertText = "<<once>>\n    ${1}\n<<endonce>>",
+                    InsertTextFormat = InsertTextFormat.Snippet,
+                },
+                new CompletionItem
+                {
+                    Label = "endonce statement",
+                    Kind = CompletionItemKind.Snippet,
+                    Documentation = "Endonce ends a once statement",
+                    InsertText = "<<endonce>>",
+                    InsertTextFormat = InsertTextFormat.PlainText,
+                },
+                new CompletionItem
+                {
+                    Label = "detour command",
+                    Kind = CompletionItemKind.Snippet,
+                    Documentation = "Detour to another node, and come back when it ends or returns",
+                    InsertText = "<<detour ${1:node}>>",
+                    InsertTextFormat = InsertTextFormat.Snippet,
+                },
+                new CompletionItem
+                {
+                    Label = "return command",
+                    Kind = CompletionItemKind.Snippet,
+                    Documentation = "Return to the node that detoured to this one",
+                    InsertText = "<<return>>",
+                    InsertTextFormat = InsertTextFormat.PlainText,
+                },
             };
 
             this.keywordCompletions = new List<CompletionItem> {
@@ -229,7 +262,39 @@ namespace YarnLanguageServer.Handlers
                     InsertText = "endenum",
                     Documentation = new MarkupContent{ Kind=MarkupKind.Markdown, Value= "`endenum` ends an enum declaration." },
                     InsertTextFormat = InsertTextFormat.PlainText,
-                }
+                },
+                new CompletionItem
+                {
+                    Label = "once",
+                    Kind = CompletionItemKind.Keyword,
+                    InsertText = "once",
+                    Documentation = "Once statements run their content only the first time they are reached.",
+                    InsertTextFormat = InsertTextFormat.PlainText,
+                },
+                new CompletionItem
+                {
+                    Label = "endonce",
+                    Kind = CompletionItemKind.Keyword,
+                    InsertText = "endonce",
+                    Documentation = "Endonce ends a once statement",
+                    InsertTextFormat = InsertTextFormat.PlainText,
+                },
+                new CompletionItem
+                {
+                    Label = "detour",
+                    Kind = CompletionItemKind.Keyword,
+                    InsertText = "detour",
+                    Documentation = "Detour to another node, and come back when it ends or returns",
+                    InsertTextFormat = InsertTextFormat.PlainText,
+                },
+                new CompletionItem
+                {
+                    Label = "return",
+                    Kind = CompletionItemKind.Keyword,
+                    InsertText = "return",
+                    Documentation = "Return to the node that detoured to this one",
+                    InsertTextFormat = InsertTextFormat.PlainText,
+                },
             };
         }
 
@@ -251,11 +316,28 @@ namespace YarnLanguageServer.Handlers
                 Character = 0,
             };
 
-            if (yarnFile.IsNullOrWhitespace(startOfLine, request.Position))
+            // The text that has been typed on this line, without its
+            // indentation.
+            var typedText = yarnFile.GetRange(new Range(startOfLine, request.Position)).TrimStart();
+
+            // A single word at the start of a line in a node's body may be the
+            // start of a statement or of a character name. Clients ask for
+            // completions as the word is typed, so it is treated like an empty
+            // line, and the completions replace the word.
+            var isWordAtStartOfBodyLine = typedText.Length > 0
+                && typedText.All(c => char.IsLetterOrDigit(c) || c == '_')
+                && yarnFile.NodeInfos.Any(n => n.BodyStartLine <= request.Position.Line && request.Position.Line <= n.BodyEndLine);
+
+            if (typedText.Length == 0 || isWordAtStartOfBodyLine)
             {
-                // There are no tokens on this line. Offer to code-complete full
-                // statements, or character names.
+                // There are no tokens on this line, or only the start of a
+                // word. Offer to code-complete full statements, or character
+                // names.
                 var statementCompletions = new List<CompletionItem>();
+
+                var replacementRange = new Range(
+                    request.Position with { Character = request.Position.Character - typedText.Length },
+                    request.Position);
 
                 var cursorLineIndex = request.Position.Line;
 
@@ -287,7 +369,7 @@ namespace YarnLanguageServer.Handlers
                         TextEdit = new TextEditOrInsertReplaceEdit(new TextEdit
                         {
                             NewText = newText,
-                            Range = new Range(request.Position, request.Position),
+                            Range = replacementRange,
                         }),
                     });
                 }
@@ -301,7 +383,7 @@ namespace YarnLanguageServer.Handlers
                             new TextEdit
                             {
                                 NewText = cmd?.InsertText ?? string.Empty,
-                                Range = new Range(request.Position, request.Position),
+                                Range = replacementRange,
                             }
                         ),
                     });
@@ -348,6 +430,24 @@ namespace YarnLanguageServer.Handlers
 
             var results = new List<CompletionItem>();
 
+            // The identifier that is being typed at the request position, if
+            // there is one. Identifier completions replace it.
+            var identifierRange = GetRangeOfIdentifierBefore(yarnFile, request.Position);
+            var typedIdentifier = yarnFile.GetRange(identifierRange);
+
+            // The tokens on this line that come before that identifier.
+            var identifierStartOffset = PositionHelper.GetOffset(yarnFile.LineStarts, identifierRange.Start);
+            var precedingTokens = tokensOnLine
+                .Where(t => t.Channel != YarnSpinnerLexer.Hidden && t.StopIndex < identifierStartOffset)
+                .ToList();
+            var previousTokenType = precedingTokens.LastOrDefault()?.Type;
+
+            // The keyword of the command that the request position is in.
+            var commandStartIndex = precedingTokens.FindLastIndex(t => t.Type == YarnSpinnerLexer.COMMAND_START);
+            var commandKeywordType = commandStartIndex >= 0 && commandStartIndex + 1 < precedingTokens.Count
+                ? precedingTokens[commandStartIndex + 1].Type
+                : (int?)null;
+
             var vocabulary = YarnSpinnerLexer.DefaultVocabulary;
             var tokenName = vocabulary.GetSymbolicName(tokenAtRequestPosition.Type);
 
@@ -373,29 +473,28 @@ namespace YarnLanguageServer.Handlers
                 }
             }
 
-            bool TryGetRelativeTokenOnLine(int relativePosition, [NotNullWhen(true)] out Antlr4.Runtime.IToken? token)
-            {
-                var index = tokensOnLine.Count - 1 + relativePosition;
-                if (index < 0 || index >= tokensOnLine.Count)
-                {
-                    token = default;
-                    return false;
-                }
-                else
-                {
-                    token = tokensOnLine[index];
-                    return true;
-                }
-            }
+            // The 'jump' or 'detour' keyword on this line, if there is one.
+            // A statement that is still being typed may not be parsed as a
+            // jump statement, so the tokens are checked as well as the parse
+            // tree.
+            var destinationKeywordToken = tokensOnLine.LastOrDefault(t =>
+                t.Type == YarnSpinnerLexer.COMMAND_JUMP || t.Type == YarnSpinnerLexer.COMMAND_DETOUR);
+            var isTypingDestination = destinationKeywordToken != null
+                && tokenAtRequestPosition.Type != YarnSpinnerLexer.COMMAND_JUMP
+                && tokenAtRequestPosition.Type != YarnSpinnerLexer.COMMAND_DETOUR
+                && tokensOnLine.Any(t => t.Type == YarnSpinnerLexer.EXPRESSION_START) == false;
 
-            if (context?.IsChildOfContext<YarnSpinnerParser.Jump_statementContext>() ?? false)
+            if (isTypingDestination || (context?.IsChildOfContext<YarnSpinnerParser.Jump_statementContext>() ?? false))
             {
-                // We're in the middle of a jump statement. Expand the
-                // replacement range to the end of the '<<jump ', and offer the
-                // list of nodes.
-                ExpandRangeToEndOfPreviousTokenOfType(YarnSpinnerLexer.COMMAND_JUMP, tokenIndexAtRequestPosition, ref rangeOfTokenAtRequestPosition);
+                // We're in the middle of a jump or detour statement. Expand
+                // the replacement range to the end of the '<<jump' or
+                // '<<detour', and offer the list of nodes.
+                ExpandRangeToEndOfPreviousTokenOfType(
+                    destinationKeywordToken?.Type ?? YarnSpinnerLexer.COMMAND_JUMP,
+                    tokenIndexAtRequestPosition,
+                    ref rangeOfTokenAtRequestPosition);
 
-                // Add a ' ' after the jump token
+                // Add a ' ' after the keyword token
                 rangeOfTokenAtRequestPosition = rangeOfTokenAtRequestPosition with
                 {
                     Start = rangeOfTokenAtRequestPosition.Start with
@@ -418,24 +517,25 @@ namespace YarnLanguageServer.Handlers
             ) ?? false)
             {
                 // We're in the middle of an expression. Offer identifier completions.
-                GetIdentifierCompletions(project, rangeOfTokenAtRequestPosition, results, IdentifierTypes.All);
+                GetIdentifierCompletions(project, identifierRange, typedIdentifier, results, IdentifierTypes.All);
             }
-            else if (context?.IsChildOfContext<YarnSpinnerParser.Set_statementContext>() ?? false)
+            else if (commandKeywordType == YarnSpinnerLexer.COMMAND_SET
+                || commandKeywordType == YarnSpinnerLexer.COMMAND_DECLARE)
             {
-                // We're in the middle of a set statement.
-
-                if (TryGetRelativeTokenOnLine(-1, out var previousToken))
+                // We're in the middle of a set or declare statement. A
+                // statement that is still being typed may not be parsed as
+                // one, so this is decided from the tokens.
+                if (previousTokenType == YarnSpinnerLexer.COMMAND_SET)
                 {
-                    // If the previous token was the 'set' command, offer variable name completions.
-                    if (previousToken.Type == YarnSpinnerLexer.COMMAND_SET)
-                    {
-                        GetIdentifierCompletions(project, rangeOfTokenAtRequestPosition, results, IdentifierTypes.StoredVariable);
-                    }
-                    else if (previousToken.Type == YarnSpinnerLexer.OPERATOR_ASSIGNMENT)
-                    {
-                        // If the previous token was the 'equals' token, offer all identifier completions. 
-                        GetIdentifierCompletions(project, rangeOfTokenAtRequestPosition, results, IdentifierTypes.All);
-                    }
+                    // The previous token was the 'set' command. Offer variable
+                    // name completions.
+                    GetIdentifierCompletions(project, identifierRange, typedIdentifier, results, IdentifierTypes.StoredVariable);
+                }
+                else if (previousTokenType == YarnSpinnerLexer.OPERATOR_ASSIGNMENT)
+                {
+                    // The previous token was the 'equals' token. Offer all
+                    // identifier completions.
+                    GetIdentifierCompletions(project, identifierRange, typedIdentifier, results, IdentifierTypes.All);
                 }
             }
             else
@@ -460,6 +560,16 @@ namespace YarnLanguageServer.Handlers
                             // starting command token, so that the results we send
                             // back can be filtered.
                             ExpandRangeToEndOfPreviousTokenOfType(YarnSpinnerLexer.COMMAND_START, tokenIndexAtRequestPosition, ref rangeOfTokenAtRequestPosition);
+
+                            var commandTextSoFar = yarnFile.GetRange(new Range(rangeOfTokenAtRequestPosition.Start, request.Position));
+                            if (commandTextSoFar.TrimStart().Any(char.IsWhiteSpace))
+                            {
+                                // The name of the command is complete, and its
+                                // arguments are being typed. Command names
+                                // are not wanted here.
+                                break;
+                            }
+
                             GetCommandCompletions(request, rangeOfTokenAtRequestPosition, results);
 
                             break;
@@ -470,7 +580,7 @@ namespace YarnLanguageServer.Handlers
                     case YarnSpinnerLexer.COMMAND_IF:
                     case YarnSpinnerLexer.COMMAND_ELSEIF:
                         {
-                            GetIdentifierCompletions(project, rangeOfTokenAtRequestPosition, results, IdentifierTypes.All);
+                            GetIdentifierCompletions(project, identifierRange, typedIdentifier, results, IdentifierTypes.All);
 
                             break;
                         }
@@ -545,7 +655,37 @@ namespace YarnLanguageServer.Handlers
             All = ~0,
         }
 
-        private static void GetIdentifierCompletions(Project project, Range indexTokenRange, List<CompletionItem> results, IdentifierTypes identifierTypes)
+        /// <summary>
+        /// Gets the range of the identifier that ends at <paramref
+        /// name="position"/>.
+        /// </summary>
+        /// <param name="yarnFile">The file to look in.</param>
+        /// <param name="position">The position that the identifier ends
+        /// at.</param>
+        /// <returns>The range of the identifier, which is empty if no
+        /// identifier ends at the position.</returns>
+        private static Range GetRangeOfIdentifierBefore(YarnFileData yarnFile, Position position)
+        {
+            var lineSoFar = yarnFile.GetRange(new Range(position with { Character = 0 }, position));
+
+            var start = lineSoFar.Length;
+            while (start > 0)
+            {
+                var c = lineSoFar[start - 1];
+                if (char.IsLetterOrDigit(c) || c == '_' || c == '.' || c == '$')
+                {
+                    start -= 1;
+                }
+                else
+                {
+                    break;
+                }
+            }
+
+            return new Range(position with { Character = start }, position);
+        }
+
+        private static void GetIdentifierCompletions(Project project, Range indexTokenRange, string typedIdentifier, List<CompletionItem> results, IdentifierTypes identifierTypes)
         {
             System.Text.StringBuilder builder = new();
 
@@ -584,7 +724,7 @@ namespace YarnLanguageServer.Handlers
 
                         // would be good in the future to also show the return type but we don't know that at this stage, something for the future
                         Detail = (function.SourceFileUri?.AbsolutePath == null || function.IsBuiltIn) ? null : System.IO.Path.GetFileName(function.SourceFileUri.AbsolutePath),
-                        TextEdit = new TextEditOrInsertReplaceEdit(new TextEdit { NewText = builder.ToString(), Range = indexTokenRange.CollapseToEnd() }),
+                        TextEdit = new TextEditOrInsertReplaceEdit(new TextEdit { NewText = builder.ToString(), Range = indexTokenRange }),
                         InsertTextFormat = InsertTextFormat.Snippet,
                     });
                     builder.Clear();
@@ -597,6 +737,20 @@ namespace YarnLanguageServer.Handlers
             {
                 foreach (var variable in project.Variables)
                 {
+                    if (variable.Name.StartsWith("$Yarn.Internal.", StringComparison.Ordinal))
+                    {
+                        // The compiler creates these variables for its own
+                        // use. They are not meant to be written in a script.
+                        continue;
+                    }
+
+                    if (variable.IsImplicit && variable.Name == typedIdentifier)
+                    {
+                        // This variable may exist only because it is being
+                        // typed right now.
+                        continue;
+                    }
+
                     var isSmart = variable.IsInlineExpansion;
                     var isStored = !variable.IsInlineExpansion;
 
@@ -609,7 +763,7 @@ namespace YarnLanguageServer.Handlers
                         Kind = CompletionItemKind.Variable,
                         Documentation = variable.Description,
                         Detail = variable.Type.Name,
-                        TextEdit = new TextEditOrInsertReplaceEdit(new TextEdit { NewText = variable.Name, Range = indexTokenRange.CollapseToEnd() }),
+                        TextEdit = new TextEditOrInsertReplaceEdit(new TextEdit { NewText = variable.Name, Range = indexTokenRange }),
                         InsertTextFormat = InsertTextFormat.PlainText,
                     });
                 }
@@ -630,7 +784,7 @@ namespace YarnLanguageServer.Handlers
                             TextEdit = new TextEditOrInsertReplaceEdit(new TextEdit
                             {
                                 NewText = fullName,
-                                Range = indexTokenRange.CollapseToEnd()
+                                Range = indexTokenRange
                             }),
                             InsertTextFormat = InsertTextFormat.PlainText,
                         });
