@@ -78,6 +78,12 @@ namespace YarnLanguageServer.Handlers
                 return Task.FromResult(new LocationContainer(referenceLocations));
             }
 
+            var enumSymbol = EnumSymbols.Find(project, yarnFile, request.Position);
+            if (enumSymbol != null)
+            {
+                return Task.FromResult(new LocationContainer(EnumSymbols.GetReferences(project, enumSymbol)));
+            }
+
             return Task.FromResult(new LocationContainer());
         }
 

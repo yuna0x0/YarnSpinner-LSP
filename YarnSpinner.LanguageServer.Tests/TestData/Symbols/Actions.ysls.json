@@ -1,0 +1,33 @@
+{
+    "Commands": [
+        {
+            "YarnName": "custom_command",
+            "Documentation": "Plays a gesture.",
+            "Parameters": [
+                {
+                    "Name": "gesture",
+                    "Type": "string"
+                }
+            ]
+        },
+        {
+            "YarnName": "shared_name"
+        }
+    ],
+    "Functions": [
+        {
+            "YarnName": "shared_name",
+            "ReturnType": "number"
+        },
+        {
+            "YarnName": "custom_function",
+            "ReturnType": "number",
+            "Parameters": [
+                {
+                    "Name": "value",
+                    "Type": "number"
+                }
+            ]
+        }
+    ]
+}

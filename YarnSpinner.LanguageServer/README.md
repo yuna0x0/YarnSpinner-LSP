@@ -110,9 +110,20 @@ The workflow can also be started by hand for an existing tag. GitHub offers that
   - A variable in an expression is reported once.
   - The arguments of a command that follow a quoted string are reported at their own position.
   - Tokens do not overlap. Where one token contained another, the inner one is kept.
+- Hover:
+  - The title of a node, and the destination of a jump or detour, show the node: its headers, the file it is in if that is another file, and its first lines. For a node group, the `when` conditions of its nodes are listed.
+  - An enum shows its cases and their values. An enum case shows its enum and its value. Documentation comments (`///`) are shown for both.
+- Go to definition:
+  - A command or function that is declared in a `.ysls.json` file goes to its entry in that file. An entry that names its own source file and range keeps them.
+  - An enum goes to its `<<enum>>` statement and an enum case to its `<<case>>` statement.
+  - The destination of a jump or detour to a node group goes to each node of the group. It returned nothing.
+- References and rename work for enums and enum cases. A case that is written without the name of its enum (`.Rain`) is matched only when a single enum has a case of that name.
+- Code lenses:
+  - The reference count of a node counts jumps and detours. For a node group it counted the titles of the other nodes as well.
+  - The reference lens uses the command `editor.action.showReferences` with a document URI, a position and the locations of the jumps as arguments. `yarn.showReferences` and the "Show in Graph View" lens (`yarn.showNodeInGraphView`) are commands of the Yarn Spinner extension for Visual Studio Code, which the server cannot run. They are sent only to a client that names itself `Visual Studio Code`, `VSCodium` or `Code - OSS`.
 - When a file that the project does not know yet is opened, the project is compiled, so the compiler's diagnostics for it are published at once. They were published after the first edit.
 - The `LanguageServerVersion` build property sets the version that the server reports.
-- Tests: `ActionDeclarations_AreAllPresentInLibrary` and `LibraryMethods_AreAllDeclared`, which upstream had left unfinished, compare the built-in list with `StandardLibrary`. `Workspace_BuiltInFunctions_MatchesDefaultLibrary` reads the standard library from `StandardLibrary.AllFunctions()`. `Workspaces_WithDefsJsonAndNoProject_FindsCommands` allows the undeclared variable warning `YS0003`. `Workspaces_DocumentSymbols_HaveNodeTitles` is new. `CompletionTests`, `ReferenceTests` and `LanguageServerTests` have new cases for the changes above, and `SemanticTokenTests` is new.
+- Tests: `ActionDeclarations_AreAllPresentInLibrary` and `LibraryMethods_AreAllDeclared`, which upstream had left unfinished, compare the built-in list with `StandardLibrary`. `Workspace_BuiltInFunctions_MatchesDefaultLibrary` reads the standard library from `StandardLibrary.AllFunctions()`. `Workspaces_WithDefsJsonAndNoProject_FindsCommands` allows the undeclared variable warning `YS0003`. `Workspaces_DocumentSymbols_HaveNodeTitles` is new. `CompletionTests`, `ReferenceTests` and `LanguageServerTests` have new cases for the changes above. `SemanticTokenTests`, `SymbolTests` (with the workspace `TestData/Symbols`) and `DefinitionsFileTests` are new.
 - `build-release.sh`, `.github/scripts/language-server-smoke-test.py`, `.github/workflows/language-server-ci.yml` and `.github/workflows/language-server-release.yml` are new. Upstream's `.github/workflows/release.yml` is removed from this branch: it runs on any tag with two dots, and it publishes NuGet packages.
 
 ## License

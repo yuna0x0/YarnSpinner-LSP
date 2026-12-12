@@ -1,0 +1,5 @@
+title: Elsewhere
+---
+Guide: This node is in another file.
+<<set $weather = Weather.Rain>>
+===

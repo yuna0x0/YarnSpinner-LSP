@@ -80,6 +80,28 @@ public record NodeInfo
     internal List<YarnActionReference> FunctionCalls { get; init; } = new();
     internal List<YarnActionReference> CommandCalls { get; init; } = new();
     internal List<IToken> VariableReferences { get; init; } = new();
+
+    /// <summary>
+    /// Gets the text of the conditions in the <c>when</c> headers of this
+    /// node.
+    /// </summary>
+    internal List<string> WhenConditions { get; init; } = new();
+
+    /// <summary>
+    /// Gets the enums that this node declares.
+    /// </summary>
+    internal List<EnumDeclarationInfo> EnumDeclarations { get; init; } = new();
+
+    /// <summary>
+    /// Gets the uses of enum cases in this node.
+    /// </summary>
+    internal List<EnumMemberReference> EnumMemberReferences { get; init; } = new();
+
+    /// <summary>
+    /// Gets the tokens in this node that name a type, as in <c>&lt;&lt;declare
+    /// $x = 1 as number&gt;&gt;</c>.
+    /// </summary>
+    internal List<IToken> TypeReferences { get; init; } = new();
     internal List<(string name, int lineIndex)> CharacterNames { get; init; } = new();
 
     [JsonProperty("containsExternalJumps")]

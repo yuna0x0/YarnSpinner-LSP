@@ -61,6 +61,15 @@ public static class Commands
     public const string ShowReferences = "yarn.showReferences";
 
     /// <summary>
+    /// The command that editors use to show a list of locations.
+    /// </summary>
+    /// <remarks>
+    /// The client runs this command, not the server. Its arguments are the
+    /// URI of a document, a position in it and a list of locations.
+    /// </remarks>
+    public const string ShowLocationsInEditor = "editor.action.showReferences";
+
+    /// <summary>
     /// The command to show a specific Yarn node in a graph view.
     /// </summary>
     public const string ShowNodeInGraphView = "yarn.showNodeInGraphView";

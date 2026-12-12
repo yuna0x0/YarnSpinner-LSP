@@ -44,7 +44,19 @@ namespace YarnLanguageServer.Handlers
                    }
 
                    var referenceLocations = ReferencesHandler.GetReferences(project, titleToken.Text, YarnSymbolType.Node);
-                   var count = referenceLocations.Count() - 1; // This is a count of 'other' references, so don't include the declaration
+
+                   // The jumps and detours to this node. The nodes of a node
+                   // group share a title, so the titles are not counted.
+                   var jumpLocations = project.Files
+                       .SelectMany(file => file.NodeJumps
+                           .Where(jump => jump.DestinationToken.Text == titleToken.Text)
+                           .Select(jump => new Location
+                           {
+                               Uri = file.Uri,
+                               Range = PositionHelper.GetRange(file.LineStarts, jump.DestinationToken),
+                           }))
+                       .ToList();
+                   var count = jumpLocations.Count;
 
                    // OmniSharp Locations, Ranges and Positions have
                    // PascalCase property names, but the LSP wants
@@ -55,21 +67,29 @@ namespace YarnLanguageServer.Handlers
                        ContractResolver = new CamelCasePropertyNamesContractResolver(),
                    };
 
-                   List<CodeLens> lenses = new() {
-                        new CodeLens {
+                   var titlePosition = JToken.FromObject(PositionHelper.GetPosition(yarnFile.LineStarts, titleToken.StartIndex), serializer);
+                   var referencesTitle = count == 1 ? "1 reference" : $"{count} references";
+
+                   List<CodeLens> lenses = new();
+
+                   if (workspace.ClientProvidesYarnCommands)
+                   {
+                       lenses.Add(new CodeLens
+                       {
                            Range = PositionHelper.GetRange(yarnFile.LineStarts, titleToken),
                            Command = new Command
                            {
-                               Title = count == 1 ? "1 reference" : $"{count} references",
+                               Title = referencesTitle,
                                Name = Commands.ShowReferences,
                                Arguments = new JArray
                                {
-                                    JToken.FromObject(PositionHelper.GetPosition(yarnFile.LineStarts, titleToken.StartIndex), serializer),
+                                    titlePosition,
                                     JToken.FromObject(referenceLocations, serializer),
                                },
                            },
-                        },
-                        new CodeLens {
+                       });
+                       lenses.Add(new CodeLens
+                       {
                            Range = PositionHelper.GetRange(yarnFile.LineStarts, titleToken),
                            Command = new Command
                            {
@@ -81,8 +101,31 @@ namespace YarnLanguageServer.Handlers
                                     titleToken.Text,
                                },
                            },
-                        },
-                   };
+                       });
+                   }
+                   else
+                   {
+                       // Other clients do not have the commands above. The
+                       // references are given with the command that editors
+                       // use for a list of locations. The graph view exists
+                       // only in the extension for Visual Studio Code, so
+                       // there is no lens for it.
+                       lenses.Add(new CodeLens
+                       {
+                           Range = PositionHelper.GetRange(yarnFile.LineStarts, titleToken),
+                           Command = new Command
+                           {
+                               Title = referencesTitle,
+                               Name = Commands.ShowLocationsInEditor,
+                               Arguments = new JArray
+                               {
+                                    yarnFile.Uri.ToString(),
+                                    titlePosition,
+                                    JToken.FromObject(jumpLocations, serializer),
+                               },
+                           },
+                       });
+                   }
 
                    if (nodeInfo.NodeGroupComplexity >= 0)
                    {

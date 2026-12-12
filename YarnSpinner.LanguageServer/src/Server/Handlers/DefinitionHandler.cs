@@ -34,7 +34,19 @@ namespace YarnLanguageServer.Handlers
 
             if (token == null)
             {
-                return Task.FromResult(new LocationOrLocationLinks());
+                // It is not a node, command, variable or function. It may
+                // be an enum or one of its cases.
+                var enumSymbol = EnumSymbols.Find(project, yarnFile, request.Position);
+
+                if (enumSymbol == null)
+                {
+                    return Task.FromResult(new LocationOrLocationLinks());
+                }
+
+                var enumLocations = EnumSymbols.GetDefinitions(project, enumSymbol)
+                    .Select(location => new LocationOrLocationLink(location));
+
+                return Task.FromResult(new LocationOrLocationLinks(enumLocations));
             }
 
             switch (tokenType)
@@ -88,8 +100,11 @@ namespace YarnLanguageServer.Handlers
                     return Task.FromResult<LocationOrLocationLinks>(new LocationOrLocationLinks(locations));
 
                 case YarnSymbolType.Node:
+                    // The nodes of a node group share the title that is
+                    // written in the script, and each has its own unique
+                    // title.
                     var nDefinitionMatches = project.Nodes
-                        .Where(nt => nt.UniqueTitle == token.Text);
+                        .Where(nt => nt.SourceTitle == token.Text || nt.UniqueTitle == token.Text);
 
                     locations = nDefinitionMatches
 

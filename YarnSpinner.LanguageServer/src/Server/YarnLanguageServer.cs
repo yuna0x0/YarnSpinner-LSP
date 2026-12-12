@@ -58,6 +58,7 @@ namespace YarnLanguageServer
                     try
                     {
                         workspace.Root = request.RootPath;
+                        workspace.ClientName = request.ClientInfo?.Name;
                         Server = server;
 
                         server.Log("Server initialize.");

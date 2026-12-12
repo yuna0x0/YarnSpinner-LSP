@@ -26,6 +26,27 @@ namespace YarnLanguageServer
     public class Workspace : INotificationSender, IActionSource, IConfigurationSource
     {
         public string? Root { get; internal set; }
+
+        /// <summary>
+        /// Gets or sets the name that the client gave for itself when the
+        /// server was initialized, if it gave one.
+        /// </summary>
+        public string? ClientName { get; set; }
+
+        /// <summary>
+        /// Gets a value indicating whether the client is expected to provide
+        /// the commands <see cref="Commands.ShowReferences"/> and <see
+        /// cref="Commands.ShowNodeInGraphView"/>.
+        /// </summary>
+        /// <remarks>
+        /// These commands belong to the Yarn Spinner extension for Visual
+        /// Studio Code. The server cannot run them.
+        /// </remarks>
+        internal bool ClientProvidesYarnCommands =>
+            ClientName != null
+            && (ClientName.StartsWith("Visual Studio Code", StringComparison.Ordinal)
+                || ClientName == "VSCodium"
+                || ClientName == "Code - OSS");
         public IWindowLanguageServer? Window => LanguageServer?.Window;
 
         internal Configuration Configuration { get; set; } = new Configuration();
@@ -257,7 +278,7 @@ namespace YarnLanguageServer
 
                         try
                         {
-                            var definitionFile = new JsonConfigFile(File.ReadAllText(definitionFilePath), false);
+                            var definitionFile = new JsonConfigFile(File.ReadAllText(definitionFilePath), false, DocumentUri.FromFileSystemPath(definitionFilePath).ToUri());
 
                             foreach (var action in definitionFile.GetActions())
                             {

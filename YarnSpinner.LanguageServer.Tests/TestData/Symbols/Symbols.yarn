@@ -1,0 +1,45 @@
+title: Start
+tags: intro town
+---
+/// The weather of the day.
+<<enum Weather>>
+    /// Water falls from the sky.
+    <<case Rain>>
+    <<case Sun>>
+<<endenum>>
+<<enum Mood>>
+    <<case Calm = "calm">>
+    <<case Rain = "sad">>
+<<endenum>>
+<<declare $weather = Weather.Sun as Weather>>
+<<declare $mood = Mood.Calm>>
+<<declare $total = 0>>
+<<declare $seen = false>>
+<<set $weather = .Sun>>
+<<if $weather == Weather.Rain>>
+    <<jump Shelter>>
+<<endif>>
+<<set $mood = .Rain>>
+<<custom_command "wave">>
+<<shared_name>>
+<<set $total = custom_function(2)>>
+<<set $total = shared_name()>>
+<<set $seen = visited("Shelter")>>
+<<detour Market>>
+<<jump Elsewhere>>
+===
+title: Shelter
+---
+Guide: It is dry in here.
+<<jump Market>>
+===
+title: Market
+when: $weather == Weather.Sun
+---
+Seller: Fresh fruit!
+===
+title: Market
+when: always
+---
+Seller: Come back later.
+===

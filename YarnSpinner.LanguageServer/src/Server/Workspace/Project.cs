@@ -167,7 +167,7 @@ namespace YarnLanguageServer
                     if (File.Exists(definitionPath))
                     {
                         var definitionsText = File.ReadAllText(definitionPath);
-                        var newFile = new JsonConfigFile(definitionsText, false);
+                        var newFile = new JsonConfigFile(definitionsText, false, DocumentUri.FromFileSystemPath(definitionPath).ToUri());
                         if (DefinitionsFile == null)
                         {
                             DefinitionsFile = newFile;

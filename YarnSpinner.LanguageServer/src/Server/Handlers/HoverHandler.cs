@@ -33,8 +33,25 @@ namespace YarnLanguageServer.Handlers
 
             if (token == null)
             {
-                // No idea what this token is.
-                return Task.FromResult<Hover?>(null);
+                // It is not a node, command, variable or function. It may
+                // be an enum or one of its cases.
+                var enumSymbol = EnumSymbols.Find(project, yarnFile, request.Position);
+
+                if (enumSymbol == null)
+                {
+                    return Task.FromResult<Hover?>(null);
+                }
+
+                return Task.FromResult<Hover?>(new Hover
+                {
+                    Contents = new MarkedStringsOrMarkupContent(
+                        new MarkupContent
+                        {
+                            Kind = MarkupKind.Markdown,
+                            Value = EnumSymbols.GetDescription(project, enumSymbol),
+                        }),
+                    Range = PositionHelper.GetRange(yarnFile.LineStarts, enumSymbol.Token),
+                });
             }
 
             switch (tokenType)
@@ -118,13 +135,119 @@ namespace YarnLanguageServer.Handlers
 
                     break;
 
-                // Only supports command/variable hovers for now
                 case YarnSymbolType.Node:
+                    var nodeDescription = GetNodeDescription(project, yarnFile, token.Text);
+                    if (nodeDescription != null)
+                    {
+                        var result = new Hover
+                        {
+                            Contents = new MarkedStringsOrMarkupContent(
+                                new MarkupContent
+                                {
+                                    Kind = MarkupKind.Markdown,
+                                    Value = nodeDescription,
+                                }),
+                            Range = PositionHelper.GetRange(yarnFile.LineStarts, token),
+                        };
+                        return Task.FromResult<Hover?>(result);
+                    }
+
+                    break;
+
                 case YarnSymbolType.Unknown:
                     break;
             }
 
             return Task.FromResult<Hover?>(null);
+        }
+
+        /// <summary>
+        /// Gets the text to show when the pointer is over the title of a
+        /// node, or over the destination of a jump or detour.
+        /// </summary>
+        /// <param name="project">The project to find the node in.</param>
+        /// <param name="currentFile">The file that the request is
+        /// for.</param>
+        /// <param name="title">The title of the node, as written in the
+        /// script.</param>
+        /// <returns>Markdown text, or <see langword="null"/> if the project
+        /// has no node with this title.</returns>
+        private static string? GetNodeDescription(Project project, YarnFileData currentFile, string title)
+        {
+            var nodes = project.Nodes.Where(n => n.SourceTitle == title).ToList();
+
+            if (nodes.Count == 0)
+            {
+                return null;
+            }
+
+            string? GetOtherFileName(NodeInfo node)
+            {
+                if (node.File == null || node.File.Uri == currentFile.Uri)
+                {
+                    return null;
+                }
+
+                return System.IO.Path.GetFileName(node.File.Uri.LocalPath);
+            }
+
+            var builder = new System.Text.StringBuilder();
+
+            if (nodes.Count > 1)
+            {
+                // The nodes of a node group share a title.
+                builder.AppendLine($"Node group: `{title}` ({nodes.Count} nodes)").AppendLine();
+
+                foreach (var node in nodes)
+                {
+                    var conditions = node.WhenConditions.Select(condition => $"`when: {condition}`").ToList();
+                    var item = conditions.Count > 0 ? string.Join(", ", conditions) : "No `when` header";
+
+                    var otherFileName = GetOtherFileName(node);
+                    if (otherFileName != null)
+                    {
+                        item += $" (`{otherFileName}`)";
+                    }
+
+                    builder.AppendLine($"- {item}");
+                }
+
+                return builder.ToString();
+            }
+
+            var singleNode = nodes[0];
+
+            builder.AppendLine($"Node: `{title}`");
+
+            var fileName = GetOtherFileName(singleNode);
+            if (fileName != null)
+            {
+                builder.AppendLine().AppendLine($"File: `{fileName}`");
+            }
+
+            var otherHeaders = singleNode.Headers
+                .Where(h => h.Key != "title")
+                .Select(h => $"{h.Key}: {h.Value}")
+                .Concat(singleNode.WhenConditions.Select(condition => $"when: {condition}"))
+                .ToList();
+            if (otherHeaders.Count > 0)
+            {
+                builder.AppendLine();
+                foreach (var header in otherHeaders)
+                {
+                    builder.AppendLine($"- `{header}`");
+                }
+            }
+
+            if (string.IsNullOrWhiteSpace(singleNode.PreviewText) == false)
+            {
+                builder.AppendLine()
+                    .AppendLine("```yarn")
+                    .AppendLine(singleNode.PreviewText)
+                    .AppendLine("```");
+            }
+
+            return builder.ToString();
         }
 
         public HoverRegistrationOptions GetRegistrationOptions(HoverCapability capability, ClientCapabilities clientCapabilities)

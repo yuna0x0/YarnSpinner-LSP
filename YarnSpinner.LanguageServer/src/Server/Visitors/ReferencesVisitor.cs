@@ -153,6 +153,41 @@ namespace YarnLanguageServer
             return base.VisitVariable(context);
         }
 
+        public override bool VisitWhen_header([NotNull] YarnSpinnerParser.When_headerContext context)
+        {
+            if (currentNodeInfo != null && context.header_expression != null)
+            {
+                currentNodeInfo.WhenConditions.Add(context.header_expression.GetTextWithWhitespace().Trim());
+            }
+
+            return base.VisitWhen_header(context);
+        }
+
+        public override bool VisitEnum_statement([NotNull] YarnSpinnerParser.Enum_statementContext context)
+        {
+            if (currentNodeInfo != null && context.name != null)
+            {
+                var caseTokens = context.enum_case_statement()
+                    .Select(c => c.name)
+                    .Where(t => t != null)
+                    .ToList();
+
+                currentNodeInfo.EnumDeclarations.Add(new EnumDeclarationInfo(context.name, caseTokens));
+            }
+
+            return base.VisitEnum_statement(context);
+        }
+
+        public override bool VisitTypeMemberReference([NotNull] YarnSpinnerParser.TypeMemberReferenceContext context)
+        {
+            if (currentNodeInfo != null && context.memberName != null)
+            {
+                currentNodeInfo.EnumMemberReferences.Add(new EnumMemberReference(context.typeName, context.memberName));
+            }
+
+            return base.VisitTypeMemberReference(context);
+        }
+
         public override bool VisitTitle_header([NotNull] YarnSpinnerParser.Title_headerContext context)
         {
             if (currentNodeInfo == null)
@@ -303,6 +338,11 @@ namespace YarnLanguageServer
 
             var token = context.variable().VAR_ID().Symbol;
             var documentation = GetDocumentComments(context, true)?.OrDefault($"(variable) {token.Text}");
+
+            if (context.type != null)
+            {
+                currentNodeInfo.TypeReferences.Add(context.type);
+            }
 
             // The variable itself is recorded by VisitVariable, when the
             // children of this statement are visited.
