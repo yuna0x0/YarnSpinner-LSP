@@ -3,7 +3,7 @@
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <IsPackable>false</IsPackable>
-    <TargetFramework>net9.0</TargetFramework>
+    <TargetFramework>net10.0</TargetFramework>
     <LangVersion>10.0</LangVersion>
     <StartupObject></StartupObject>
     <ApplicationIcon />
@@ -13,6 +13,10 @@
     <!-- CS4014 Async function is not awaited and will run synchronously -->
     <!-- VSTHRD110 Observe result of async calls -->
     <WarningsAsErrors>CS4014;VSTHRD110</WarningsAsErrors>
+
+    <!-- The version that the server reports to the client. The release
+    build passes it with -p:LanguageServerVersion. -->
+    <InformationalVersion Condition="'$(LanguageServerVersion)' != ''">$(LanguageServerVersion)</InformationalVersion>
 
   </PropertyGroup>
 
@@ -31,6 +35,11 @@
     <PackageReference Include="Microsoft.Extensions.Logging" Version="*" />
     <PackageReference Include="morelinq" Version="3.3.2" />
     <PackageReference Include="OmniSharp.Extensions.LanguageServer" Version="0.19.7" />
+    <!-- Transitive packages, pinned to versions without known advisories:
+         Newtonsoft.Json (GHSA-5crp-9r3c-p9vr) comes from OmniSharp,
+         System.Drawing.Common (GHSA-rxg9-xrhp-64gj) from ClosedXML. -->
+    <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
+    <PackageReference Include="System.Drawing.Common" Version="4.7.3" />
     <PackageReference Include="System.IO.FileSystem.Primitives" Version="4.3.0" />
     <PackageReference Include="System.IO" Version="4.3.0" />
     <PackageReference Include="System.Runtime.Handles" Version="4.3.0" />

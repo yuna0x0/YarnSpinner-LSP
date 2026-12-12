@@ -260,10 +260,15 @@ namespace YarnLanguageServer.Tests
             // Given
             var builtInActionDecls = Workspace.GetPredefinedActions().Where(a => a.Type == ActionType.Function).Select(f => f.Declaration).ToDictionary(d => d!.Name);
 
-            var storage = new Yarn.MemoryVariableStore();
-            var dialogue = new Yarn.AsyncDialogue(storage);
-            var library = dialogue.Responder;
-            var libraryDecls = Yarn.Compiler.Compiler.GetDeclarationsFromLibrary(library.allDefinitions).ToDictionary(d => d.Name);
+            // The standard library also holds the operators (such as
+            // 'Number.Add'), which are not predefined actions.
+            var libraryDecls = Yarn.Compiler.Compiler.GetDeclarationsFromLibrary(Yarn.StandardLibrary.AllFunctions())
+                .Where(d => d.Name.Contains('.') == false)
+                .ToDictionary(d => d.Name);
+
+            // Functions that the game engine provides, and that are not part of
+            // the standard library.
+            var engineProvidedFunctions = new[] { "has_any_content" };
 
             // Then
 
@@ -274,6 +279,11 @@ namespace YarnLanguageServer.Tests
                 {
 
                     actionDecl.Should().NotBeNull();
+
+                    if (engineProvidedFunctions.Contains(actionDecl!.Name))
+                    {
+                        continue;
+                    }
 
                     libraryDecls.Should().ContainKey(actionDecl!.Name);
 

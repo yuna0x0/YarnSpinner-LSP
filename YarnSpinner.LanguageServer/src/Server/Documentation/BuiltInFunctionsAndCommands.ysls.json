@@ -56,12 +56,12 @@
     {
       "YarnName": "format_invariant",
       "DefinitionName": "format invariant",
-      "Documentation": "Converts a number to a string using invariant culture",
+      "Documentation": "Converts a value to a string using invariant culture",
       "Signature": "format_invariant(value)",
       "Parameters": [
         {
           "Name": "value",
-          "Type": "number",
+          "Type": "any",
           "Documentation": "",
           "IsParamsArray": false
         }

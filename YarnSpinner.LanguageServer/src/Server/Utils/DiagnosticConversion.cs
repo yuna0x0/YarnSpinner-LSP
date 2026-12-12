@@ -22,6 +22,10 @@ public static class DiagnosticConversionExtension
                     diagnostic.Range.End.Character
                 ),
             Message = diagnostic.Message,
+
+            // The compiler's stable diagnostic code (for example, "YS0006"),
+            // if the diagnostic has one.
+            Code = diagnostic.Code != null ? new DiagnosticCode(diagnostic.Code) : null,
             Severity = diagnostic.Severity switch
             {
                 YarnDiagnostic.DiagnosticSeverity.Error => DiagnosticSeverity.Error,

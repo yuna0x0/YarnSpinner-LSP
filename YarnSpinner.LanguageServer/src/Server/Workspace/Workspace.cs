@@ -299,6 +299,44 @@ namespace YarnLanguageServer
             this.PublishNodeInfos();
         }
 
+        /// <summary>
+        /// Maps the codes of compiler diagnostics to the code of the language
+        /// server diagnostic that reports the same problem.
+        /// </summary>
+        private static readonly Dictionary<string, string> CompilerCodesWithServerDiagnostic = new()
+        {
+            { Yarn.Compiler.DiagnosticDescriptor.UndefinedVariable.Code, nameof(YarnDiagnosticCode.YRNMsngVarDec) },
+            { Yarn.Compiler.DiagnosticDescriptor.UndefinedNode.Code, nameof(YarnDiagnosticCode.YRNMsngJumpDest) },
+            { Yarn.Compiler.DiagnosticDescriptor.UnknownFunction.Code, nameof(YarnDiagnosticCode.YRNMsngCmdDef) },
+            { Yarn.Compiler.DiagnosticDescriptor.UseOfUndeclaredFunctionsInV4IsDeprecated.Code, nameof(YarnDiagnosticCode.YRNMsngCmdDef) },
+        };
+
+        /// <summary>
+        /// Gets a value indicating whether a diagnostic from the compiler
+        /// reports a problem that a language server diagnostic already reports
+        /// for the same range.
+        /// </summary>
+        /// <param name="compilerDiagnostic">A diagnostic produced by the
+        /// compiler.</param>
+        /// <param name="serverDiagnostics">The diagnostics that the language
+        /// server produced for the same file.</param>
+        /// <returns><see langword="true"/> if <paramref
+        /// name="serverDiagnostics"/> contains a diagnostic for the same
+        /// problem and range.</returns>
+        private static bool IsDuplicateOfServerDiagnostic(Diagnostic compilerDiagnostic, IEnumerable<Diagnostic> serverDiagnostics)
+        {
+            if (compilerDiagnostic.Code?.IsString != true
+                || CompilerCodesWithServerDiagnostic.TryGetValue(compilerDiagnostic.Code.Value.String!, out var serverCode) == false)
+            {
+                return false;
+            }
+
+            return serverDiagnostics.Any(d =>
+                d.Code?.IsString == true
+                && d.Code.Value.String == serverCode
+                && d.Range.Start == compilerDiagnostic.Range.Start);
+        }
+
         internal Dictionary<Uri, IEnumerable<Diagnostic>> GetDiagnostics()
         {
             var result = new Dictionary<Uri, IEnumerable<Diagnostic>>();
@@ -309,18 +347,23 @@ namespace YarnLanguageServer
             foreach (var file in this.Projects.SelectMany(p => p.Files))
             {
                 var uri = file.Uri;
+                // Warnings and hints that the language server produces for
+                // this file
+                var serverDiags = Warnings.GetWarnings(file, this.Configuration)
+                    .Concat(Hints.GetHints(file, this.Configuration))
+                    .ToList();
+
+                // Diagnostics that the compiler produced for this file. The
+                // compiler reports some problems that the language server also
+                // reports with a quick fix attached. Where both exist for the
+                // same range, keep the language server's diagnostic.
                 var diags = diagnostics
                         .Where(d => d.FileName == uri.AbsolutePath)
-                        .Select(d => d.AsLSPDiagnostic());
-
-                // Add warnings for this file
-                diags = diags.Concat(Warnings.GetWarnings(file, this.Configuration));
-
-                // Add hints for this file
-                diags = diags.Concat(Hints.GetHints(file, this.Configuration));
+                        .Select(d => d.AsLSPDiagnostic())
+                        .Where(d => IsDuplicateOfServerDiagnostic(d, serverDiags) == false);
 
                 // Add the resulting list to the dictionary.
-                result[uri] = diags;
+                result[uri] = diags.Concat(serverDiags).ToList();
             }
 
             return result;

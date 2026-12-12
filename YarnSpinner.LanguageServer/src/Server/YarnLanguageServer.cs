@@ -864,9 +864,9 @@ namespace YarnLanguageServer
             {
                 Inputs = allFilesInProject.Select(file =>
                 {
-                    return (Yarn.Compiler.ISourceInput)new Yarn.Compiler.CompilationJob.File
+                    return (Yarn.Compiler.ISourceInput)new Yarn.Compiler.CompilationJob.Raw
                     {
-                        FileName = file.Uri.ToString(),
+                        Name = file.Uri.ToString(),
                         Source = file.Text,
                     };
                 }),

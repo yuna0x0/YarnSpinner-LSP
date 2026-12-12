@@ -72,26 +72,24 @@ namespace YarnLanguageServer.Tests
 
             var functions = workspace.Projects.Single().Functions;
 
-            var standardLibrary = new StandardLibrary();
-
+            // Functions that the game engine provides, and that are not part of
+            // the standard library.
             var functionsToOmit = new[] {
-                "visited",
-                "visited_count",
                 "has_any_content",
             };
 
-            // foreach (var decl in functions)
-            // {
-            //     if (functionsToOmit.Contains(decl.YarnName))
-            //     {
-            //         continue;
-            //     }
+            foreach (var decl in functions)
+            {
+                if (functionsToOmit.Contains(decl.YarnName))
+                {
+                    continue;
+                }
 
-            //     var functionImpl = standardLibrary.GetFunction(decl.YarnName);
+                StandardLibrary.TryGetFunction(decl.YarnName, out var functionType)
+                    .Should().BeTrue($"{decl.YarnName} should be in the standard library");
 
-            //     CheckImplementationMatchesDeclaration(functionImpl, decl);
-            // }
-            throw new System.NotImplementedException("This test hasn't been updated yet");
+                CheckFunctionTypeMatchesDeclaration(functionType, decl);
+            }
         }
 
         [Fact]
@@ -102,8 +100,6 @@ namespace YarnLanguageServer.Tests
 
             var functions = workspace.Projects.Single().Functions;
 
-            var standardLibrary = new StandardLibrary();
-
             var patternsToOmit = new[] {
                 new Regex(@"^Number\."),
                 new Regex(@"^String\."),
@@ -111,39 +107,31 @@ namespace YarnLanguageServer.Tests
                 new Regex(@"^Enum\."),
             };
 
-            // foreach (var registeredFunction in standardLibrary.Delegates)
-            // {
-            //     var name = registeredFunction.Key;
-            //     var impl = registeredFunction.Value;
+            foreach (var libraryFunction in StandardLibrary.AllFunctions())
+            {
+                var name = libraryFunction.Key;
+                var functionType = libraryFunction.Value;
 
-            //     if (patternsToOmit.Any(pattern => pattern.IsMatch(name)))
-            //     {
-            //         continue;
-            //     }
+                if (patternsToOmit.Any(pattern => pattern.IsMatch(name)))
+                {
+                    continue;
+                }
 
-            //     var decl = functions.Should().ContainSingle(f => f.YarnName == name).Subject;
+                var decl = functions.Should().ContainSingle(f => f.YarnName == name).Subject;
 
-            //     CheckImplementationMatchesDeclaration(impl, decl);
-            // }
-            throw new System.NotImplementedException("This test hasn't been updated yet");
+                CheckFunctionTypeMatchesDeclaration(functionType, decl);
+            }
         }
 
-        private static void CheckImplementationMatchesDeclaration(System.Delegate impl, Action decl)
+        private static void CheckFunctionTypeMatchesDeclaration(FunctionType functionType, Action decl)
         {
-            var methodReturnType = impl.Method.ReturnType;
-            var declReturnType = decl.ReturnType;
+            functionType.ReturnType.Should().Be(decl.ReturnType, $"{decl.YarnName}'s return type is declared as {decl.ReturnType}");
 
-            Types.TypeMappings[methodReturnType].Should().Be(declReturnType, $"{decl.YarnName}'s return type is declared as {declReturnType}");
+            decl.Parameters.Should().HaveCount(functionType.Parameters.Count, $"{decl.YarnName} has {functionType.Parameters.Count} parameters in the standard library");
 
-            decl.Parameters.Should().HaveCount(impl.Method.GetParameters().Length);
-            var declParameters = decl.Parameters;
-            var implParameters = impl.Method.GetParameters();
-
-            for (int i = 0; i < declParameters.Count(); i++)
+            for (int i = 0; i < functionType.Parameters.Count; i++)
             {
-                var declParameter = declParameters.ElementAt(i);
-                var implParameter = implParameters.ElementAt(i);
-                Types.TypeMappings[implParameter.ParameterType].Should().Be(declParameter.Type);
+                functionType.Parameters[i].Should().Be(decl.Parameters[i].Type, $"parameter {i} of {decl.YarnName} is declared as {decl.Parameters[i].Type}");
             }
         }
 

@@ -84,6 +84,22 @@ namespace YarnLanguageServer.Tests
         }
 
         [Fact]
+        public async Task Workspaces_DocumentSymbols_HaveNodeTitles()
+        {
+            // Given
+            var workspace = new Workspace();
+            workspace.Root = NoProjectPath;
+
+            // When
+            await workspace.InitializeAsync();
+
+            // Then
+            var project = workspace.Projects.Should().ContainSingle().Subject;
+            var file = project.Files.Should().ContainSingle().Subject;
+            file.DocumentSymbols.Should().ContainSingle().Which.Name.Should().Be("NotIncludedInProject");
+        }
+
+        [Fact]
         public void ActionsDefFile_ParsesCorrectly()
         {
             // Given
@@ -112,7 +128,11 @@ namespace YarnLanguageServer.Tests
             project.Commands.Should().Contain(c => c.YarnName == "custom_command");
             project.Functions.Should().Contain(f => f.YarnName == "custom_function");
 
-            project.Diagnostics.Should().NotContain(d => d.Severity == Yarn.Compiler.Diagnostic.DiagnosticSeverity.Warning);
+            // The test file uses a variable without declaring it. Since Yarn
+            // Spinner 3.2, the compiler reports that as a warning.
+            var undefinedVariableCode = Yarn.Compiler.DiagnosticDescriptor.UndefinedVariable.Code;
+
+            project.Diagnostics.Should().NotContain(d => d.Severity == Yarn.Compiler.Diagnostic.DiagnosticSeverity.Warning && d.Code != undefinedVariableCode);
             project.Diagnostics.Should().NotContain(d => d.Severity == Yarn.Compiler.Diagnostic.DiagnosticSeverity.Error);
         }
 

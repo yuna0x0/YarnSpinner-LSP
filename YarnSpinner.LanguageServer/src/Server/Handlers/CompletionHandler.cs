@@ -761,7 +761,6 @@ namespace YarnLanguageServer.Handlers
             { "COMMAND_ELSE", "else" },
             { "COMMAND_SET", "set" },
             { "COMMAND_ENDIF", "endif" },
-            { "COMMAND_CALL", "call" },
             { "COMMAND_DECLARE", "declare" },
             { "COMMAND_JUMP", "jump " },
             { "KEYWORD_FALSE", "false" },

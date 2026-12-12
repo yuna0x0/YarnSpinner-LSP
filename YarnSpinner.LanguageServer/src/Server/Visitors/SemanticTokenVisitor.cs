@@ -215,15 +215,6 @@ namespace YarnLanguageServer
             return base.VisitSet_statement(context);
         }
 
-        public override bool VisitCall_statement([NotNull] YarnSpinnerParser.Call_statementContext context)
-        {
-            AddTokenType(context.Start, SemanticTokenType.Keyword); // <<
-            AddTokenType(context.COMMAND_CALL(), SemanticTokenType.Keyword);
-
-            AddTokenType(context.Stop, SemanticTokenType.Keyword); // >>
-            return base.VisitCall_statement(context);
-        }
-
         public override bool VisitCommand_statement([NotNull] YarnSpinnerParser.Command_statementContext context)
         {
             string commandText = context.command_formatted_text().GetText();

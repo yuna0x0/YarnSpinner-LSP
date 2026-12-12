@@ -36,7 +36,11 @@ namespace YarnLanguageServer
         {
             var result = base.VisitNode(context); // Visit Children first
 
-            var title = context.NodeTitle ?? "<unknown>";
+            // The compiler sets NodeTitle when it compiles the file, which is
+            // after this visitor runs. Until then, read the title header.
+            var title = context.NodeTitle
+                ?? context.title_header()?.FirstOrDefault()?.title?.Text.Trim()
+                ?? "<unknown>";
 
             var nodeSymbol = new DocumentSymbol
             {
