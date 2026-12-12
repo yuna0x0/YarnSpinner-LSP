@@ -3,8 +3,10 @@
 Usage: language-server-smoke-test.py <path to YarnLanguageServer>
 
 Sends `initialize`, opens a small Yarn file, asks for its document symbols and
-for completions inside an expression, and shuts the server down. Exits with a
-non-zero status if any step fails.
+for completions inside an expression, and shuts the server down. Then starts
+the server again and closes its input without a word, as a client that crashes
+does, and checks that the process ends. Exits with a non-zero status if any
+step fails.
 """
 
 import json
@@ -27,6 +29,30 @@ title: End
 Done.
 ===
 """
+
+
+def ends_when_input_closes() -> bool:
+    """Starts a server, closes its input and reports whether it ends."""
+    server = subprocess.Popen(
+        [sys.argv[1]], stdin=subprocess.PIPE, stdout=subprocess.PIPE
+    )
+    body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
+        "processId": None, "rootUri": None, "capabilities": {},
+    }}).encode()
+    try:
+        server.stdin.write(b"Content-Length: %d\r\n\r\n%s" % (len(body), body))
+        server.stdin.flush()
+        # Wait for the first line of the answer, so that the server is
+        # running, and not still starting, when its input closes.
+        server.stdout.readline()
+        server.stdin.close()
+        server.wait(timeout=30)
+        return True
+    except subprocess.TimeoutExpired:
+        return False
+    finally:
+        server.kill()
+        server.stdout.close()
 
 
 def main() -> int:
@@ -124,6 +150,11 @@ def main() -> int:
         return 1
     finally:
         watchdog.cancel()
+
+    if not ends_when_input_closes():
+        print("FAILED: the server kept running after its input was closed")
+        return 1
+    print("ends when its input closes: yes")
 
     print("OK")
     return 0

@@ -209,13 +209,32 @@ namespace YarnLanguageServer
                 while (!Debugger.IsAttached) { await Task.Delay(100).ConfigureAwait(false); }
             }
 
-            Server = await LanguageServer.From(
-                options => ConfigureOptions(options)
-                    .WithInput(Console.OpenStandardInput())
-                    .WithOutput(Console.OpenStandardOutput())
-            ).ConfigureAwait(false);
+            var input = new EndOfInputStream(Console.OpenStandardInput());
 
-            await Server.WaitForExit.ConfigureAwait(false);
+            // This task completes when the client has sent the 'initialize'
+            // request.
+            var serverTask = LanguageServer.From(
+                options => ConfigureOptions(options)
+                    .WithInput(input)
+                    .WithOutput(Console.OpenStandardOutput())
+            );
+
+            // A client that ends normally sends the 'exit' notification. A
+            // client that crashes or is stopped sends nothing: the server
+            // only sees that its input has ended. Without this check the
+            // process would keep running.
+            var first = await Task.WhenAny(serverTask, input.EndOfInput).ConfigureAwait(false);
+
+            if (first == serverTask)
+            {
+                Server = await serverTask.ConfigureAwait(false);
+
+                await Task.WhenAny(Server.WaitForExit, input.EndOfInput).ConfigureAwait(false);
+            }
+
+            // Threads of the server may still be running. End the process
+            // regardless.
+            Environment.Exit(0);
         }
 
         private static Task<Container<ProjectInfo>> ListProjectsAsync(Workspace workspace, ExecuteCommandParams<Container<ProjectInfo>> commandParams)

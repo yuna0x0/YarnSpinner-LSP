@@ -41,7 +41,7 @@ The zips are written to `YarnSpinner.LanguageServer/bin/dist`. `-o` sets another
 
 The [Language Server CI](../.github/workflows/language-server-ci.yml) workflow runs the tests on every push to this branch and on pull requests to it. It also builds the Linux x64 executable and runs the check below on it.
 
-To check that an executable starts and answers:
+To check that an executable starts and answers, and that it ends when its input closes:
 
 ```bash
 python3 .github/scripts/language-server-smoke-test.py path/to/YarnLanguageServer
@@ -122,8 +122,9 @@ The workflow can also be started by hand for an existing tag. GitHub offers that
   - The reference count of a node counts jumps and detours. For a node group it counted the titles of the other nodes as well.
   - The reference lens uses the command `editor.action.showReferences` with a document URI, a position and the locations of the jumps as arguments. `yarn.showReferences` and the "Show in Graph View" lens (`yarn.showNodeInGraphView`) are commands of the Yarn Spinner extension for Visual Studio Code, which the server cannot run. They are sent only to a client that names itself `Visual Studio Code`, `VSCodium` or `Code - OSS`.
 - When a file that the project does not know yet is opened, the project is compiled, so the compiler's diagnostics for it are published at once. They were published after the first edit.
+- The server ends when its standard input closes. It ended only on the `exit` notification, so the process kept running when the client crashed or was stopped.
 - The `LanguageServerVersion` build property sets the version that the server reports.
-- Tests: `ActionDeclarations_AreAllPresentInLibrary` and `LibraryMethods_AreAllDeclared`, which upstream had left unfinished, compare the built-in list with `StandardLibrary`. `Workspace_BuiltInFunctions_MatchesDefaultLibrary` reads the standard library from `StandardLibrary.AllFunctions()`. `Workspaces_WithDefsJsonAndNoProject_FindsCommands` allows the undeclared variable warning `YS0003`. `Workspaces_DocumentSymbols_HaveNodeTitles` is new. `CompletionTests`, `ReferenceTests` and `LanguageServerTests` have new cases for the changes above. `SemanticTokenTests`, `SymbolTests` (with the workspace `TestData/Symbols`) and `DefinitionsFileTests` are new.
+- Tests: `ActionDeclarations_AreAllPresentInLibrary` and `LibraryMethods_AreAllDeclared`, which upstream had left unfinished, compare the built-in list with `StandardLibrary`. `Workspace_BuiltInFunctions_MatchesDefaultLibrary` reads the standard library from `StandardLibrary.AllFunctions()`. `Workspaces_WithDefsJsonAndNoProject_FindsCommands` allows the undeclared variable warning `YS0003`. `Workspaces_DocumentSymbols_HaveNodeTitles` is new. `CompletionTests`, `ReferenceTests` and `LanguageServerTests` have new cases for the changes above. `SemanticTokenTests`, `SymbolTests` (with the workspace `TestData/Symbols`), `DefinitionsFileTests` and `EndOfInputStreamTests` are new.
 - `build-release.sh`, `.github/scripts/language-server-smoke-test.py`, `.github/workflows/language-server-ci.yml` and `.github/workflows/language-server-release.yml` are new. Upstream's `.github/workflows/release.yml` is removed from this branch: it runs on any tag with two dots, and it publishes NuGet packages.
 
 ## License
