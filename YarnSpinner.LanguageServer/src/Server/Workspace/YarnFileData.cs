@@ -228,6 +228,9 @@ namespace YarnLanguageServer
             Func<IToken, bool> isTokenMatch = (IToken t) => PositionHelper.DoesPositionContainToken(position, t);
 
             var allSymbolTokens = new IEnumerable<(IToken token, YarnSymbolType type)>[] {
+                // Node titles
+                NodeDefinitions.Select(t => (t, YarnSymbolType.Node)),
+
                 // Jumps and Detours
                 NodeInfos.SelectMany(n => n.Jumps).Select(j => (j.DestinationToken, YarnSymbolType.Node)),
 

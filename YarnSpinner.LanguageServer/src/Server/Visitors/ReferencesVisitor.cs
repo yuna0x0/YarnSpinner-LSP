@@ -304,8 +304,8 @@ namespace YarnLanguageServer
             var token = context.variable().VAR_ID().Symbol;
             var documentation = GetDocumentComments(context, true)?.OrDefault($"(variable) {token.Text}");
 
-            currentNodeInfo.VariableReferences.Add(token);
-
+            // The variable itself is recorded by VisitVariable, when the
+            // children of this statement are visited.
             return base.VisitDeclare_statement(context);
         }
 
