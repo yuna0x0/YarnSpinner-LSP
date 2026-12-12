@@ -65,7 +65,7 @@ namespace YarnLanguageServer
             CommentTokens = new List<IToken>();
             CommentTokens = parseResult.Tokens.GetTokens()
                 .Where(token =>
-                    token.Channel == 2 &&
+                    token.Channel == YarnSpinnerLexer.COMMENTS &&
                     token.Type != YarnSpinnerLexer.Eof)
                 .ToList();
             Tokens = parseResult.Tokens.GetTokens()

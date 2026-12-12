@@ -88,6 +88,7 @@ namespace YarnLanguageServer
                     while (true)
                     {
                         c = reader.Read();
+                        position += 1;
                         if (c == -1)
                         {
                             // Oops, we ended the input while parsing a
@@ -105,6 +106,7 @@ namespace YarnLanguageServer
                                 // It is! Skip the \ and use the character
                                 // after it.
                                 reader.Read();
+                                position += 1;
                                 currentComponent.Append((char)next);
                             }
                             else

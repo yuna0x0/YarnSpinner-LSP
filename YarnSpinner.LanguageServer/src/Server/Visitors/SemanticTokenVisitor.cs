@@ -28,7 +28,51 @@ namespace YarnLanguageServer
 
             visitor.Visit(yarnFile.ParseTree);
 
-            foreach (var (start, length, tokenType, tokenModifiers) in visitor.positions.OrderBy(t => t.start.Line).ThenBy(t => t.start.Character))
+            // Tokens must not overlap: clients are not asked whether they
+            // support that. Where one token contains another, such as a
+            // command argument that is an expression with a variable in it,
+            // the inner token is kept, because it says more.
+            var tokens = new List<(Position start, int length, SemanticTokenType tokenType, SemanticTokenModifier[] tokenModifiers)>();
+
+            foreach (var token in visitor.positions
+                .OrderBy(t => t.start.Line)
+                .ThenBy(t => t.start.Character)
+                .ThenByDescending(t => t.length))
+            {
+                var isCovered = false;
+
+                while (tokens.Count > 0)
+                {
+                    var previous = tokens[^1];
+                    var previousEnd = previous.start.Character + previous.length;
+
+                    if (previous.start.Line != token.start.Line || previousEnd <= token.start.Character)
+                    {
+                        // The previous token ends before this one starts.
+                        break;
+                    }
+
+                    if (token.start.Character + token.length <= previousEnd && token.length < previous.length)
+                    {
+                        // The previous token contains this one. Drop it, and
+                        // check the one before it.
+                        tokens.RemoveAt(tokens.Count - 1);
+                        continue;
+                    }
+
+                    // This token repeats the previous one, or overlaps it
+                    // in part.
+                    isCovered = true;
+                    break;
+                }
+
+                if (isCovered == false)
+                {
+                    tokens.Add(token);
+                }
+            }
+
+            foreach (var (start, length, tokenType, tokenModifiers) in tokens)
             {
                 builder.Push(start.Line, start.Character, length, tokenType as SemanticTokenType?, tokenModifiers);
             }
@@ -123,12 +167,6 @@ namespace YarnLanguageServer
         {
             AddTokenType(context.Stop, SemanticTokenType.Number);
             return base.VisitValueNumber(context);
-        }
-
-        public override bool VisitValueVar([NotNull] YarnSpinnerParser.ValueVarContext context)
-        {
-            AddTokenType(context.Stop, SemanticTokenType.Variable);
-            return base.VisitValueVar(context);
         }
 
         public override bool VisitIf_statement([NotNull] YarnSpinnerParser.If_statementContext context)
